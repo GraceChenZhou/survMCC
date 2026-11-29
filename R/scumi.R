@@ -7,19 +7,28 @@
 #' @param time A numeric vector of event or censoring times.
 #' @param status A numeric vector indicating event status (1 = event of interest, 0 = censored, 2 = competing risk).
 #' @param Tstart A numeric vector representing the age or time at study entry (left-truncation). Defaults to 0 if not provided, assuming subjects are followed from time zero.
+#' @param weights An optional numeric vector of subject-specific sampling weights 
 #' @return A data frame containing the time points and the estimated mean cumulative count.
 #' @importFrom dplyr %>%
 #' @author Grace Zhou, Department of Biostatistics at St. Jude Children's Research Hospital \email{grace.zhou@stjude.org}
 #' @keywords internal
 #' @noRd
-scumi <- function(id, time, status, Tstart = 0) {
+scumi <- function(id, time, status, weights, Tstart = 0) {
 
   # Replace magic number with machine precision
   prec <- .Machine$double.eps * 1000
-
-  indata <- data.frame(id = id, time = time, status = status, tstart = Tstart) %>%
+  
+  indata <- data.frame(id = id, time = time, status = status, weights = weights, tstart = Tstart) %>%
     dplyr::mutate(time = ifelse(.data$time == .data$tstart, .data$time + prec, .data$time))
 
+  mean_weights <- indata %>%
+    dplyr::group_by(.data$id) %>%
+    dplyr::slice_head(n = 1) %>%
+    dplyr::pull(weights) %>%
+    mean()
+  
+  indata$weights <- indata$weights / mean_weights
+  
   calc.trunc <- any(indata$tstart != 0)
 
   indata2 <- indata %>%
@@ -53,13 +62,14 @@ scumi <- function(id, time, status, Tstart = 0) {
 
       if (calc.trunc) {
         count.data <- crprep2(Tstop = "time", status = "status", data = out.i.th,
-                              trans = 1, cens = 0, Tstart = "tstart", id = "id")
+                              trans = 1, cens = 0, Tstart = "tstart", id = "id",
+                              weights = "weights")
 
         if (!"weight.trunc" %in% names(count.data)) {
           count.data$weight.trunc <- 1
         }
 
-        count.data$case_weights <- count.data$weight.cens * count.data$weight.trunc
+        count.data$case_weights <- count.data$weight.cens * count.data$weight.trunc * count.data$weight.sampling
 
         fit.i.th <- survival::survfit(survival::Surv(Tstart, Tstop, status == 1) ~ 1,
                                       data = count.data,
@@ -125,7 +135,7 @@ scumi <- function(id, time, status, Tstart = 0) {
 #' @keywords internal
 #' @importFrom future.apply future_lapply
 #' @noRd
-scumi_ci <- function(id, time, status, Tstart, niter, conf.level = 0.95, seed = NULL) {
+scumi_ci <- function(id, time, status, Tstart, weights, niter, conf.level = 0.95, seed = NULL) {
 
   if (!is.numeric(conf.level) || length(conf.level) != 1 || conf.level <= 0 || conf.level >= 1) {
     stop("'conf.level' must be a single numeric value strictly between 0 and 1 (e.g. 0.95).")
@@ -134,7 +144,7 @@ scumi_ci <- function(id, time, status, Tstart, niter, conf.level = 0.95, seed = 
   alpha <- 1 - conf.level
   probs <- c(alpha / 2, 1 - alpha / 2)
 
-  MCC.out <- scumi(id, time, status, Tstart)
+  MCC.out <- scumi(id, time, status, Tstart, weights)
 
   MCC.event <- MCC.out %>%
     dplyr::arrange(.data$time) %>%
@@ -142,7 +152,7 @@ scumi_ci <- function(id, time, status, Tstart, niter, conf.level = 0.95, seed = 
     dplyr::slice(1) %>%
     dplyr::ungroup()
 
-  indata <- data.frame(id = id, time = time, status = status, tstart = Tstart)
+  indata <- data.frame(id = id, time = time, status = status, tstart = Tstart, weights = weights)
   uid <- unique(id)
 
   # Execute bootstrap in parallel using L'Ecuyer-CMRG RNG streams safely
@@ -153,7 +163,8 @@ scumi_ci <- function(id, time, status, Tstart, niter, conf.level = 0.95, seed = 
     bootdata <- dplyr::inner_join(indata, sid2, by = "id", relationship = "many-to-many") %>%
       dplyr::mutate(id = .data$new.id)
 
-    boot.out <- scumi(id = bootdata$id, time = bootdata$time, status = bootdata$status, Tstart = bootdata$tstart)
+    boot.out <- scumi(id = bootdata$id, time = bootdata$time, status = bootdata$status, Tstart = bootdata$tstart,
+                      weights = bootdata$weights)
 
     boot.out %>%
       dplyr::select("time", "MCC") %>%
@@ -199,20 +210,21 @@ scumi_ci <- function(id, time, status, Tstart, niter, conf.level = 0.95, seed = 
 #' Run MCC for a single group subset
 #'
 #' @param id,time,status,Tstart Subset vectors for one group.
+#' @param weights An optional numeric vector of subject-specific sampling weights 
 #' @param grp_label Label to attach as the \code{group} column.
 #' @param ci,niter,seed Passed through from \code{mcc()}.
 #' @return A data frame with a leading \code{group} column.
 #' @keywords internal
 #' @noRd
-.mcc_single_group <- function(id, time, status, Tstart, grp_label, ci, conf.level, niter, seed) {
+.mcc_single_group <- function(id, time, status, Tstart, weights, grp_label, ci, conf.level, niter, seed) {
   if (ci) {
     res_list <- scumi_ci(
-      id = id, time = time, status = status, Tstart = Tstart,
+      id = id, time = time, status = status, Tstart = Tstart, weights = weights,
       niter = niter, conf.level = conf.level, seed = seed # conf.level passed here
     )
     res <- res_list[["MCC.output"]]
   } else {
-    res <- scumi(id = id, time = time, status = status, Tstart = Tstart)
+    res <- scumi(id = id, time = time, status = status, Tstart = Tstart, weights = weights)
   }
   dplyr::mutate(res, group = grp_label, .before = dplyr::everything())
 }

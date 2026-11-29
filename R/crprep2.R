@@ -127,7 +127,7 @@ create.wData.omega <- function(Tstart, Tstop, status, id, stratum, failcode, cen
 #' @keywords internal
 #' @noRd
 crprep2 <- function(Tstop, status, data, trans=1, cens=0, Tstart=0, id, strata,
-                    keep, shorten=TRUE, rm.na=TRUE, origin=0,
+                    weights = NULL, keep, shorten=TRUE, rm.na=TRUE, origin=0,
                     prec.factor=1000, ...) {
 
   if (!missing(data)) data <- as.data.frame(data)
@@ -154,6 +154,21 @@ crprep2 <- function(Tstop, status, data, trans=1, cens=0, Tstart=0, id, strata,
   }
   if (length(Tstart) != nn) stop("Tstop and Tstart have different lengths")
 
+  if (is.null(weights)) {
+    wts <- rep(1, nn)
+  } else if (is.numeric(weights) & length(weights) == 1) {
+    wts <- rep(weights, nn)
+  } else {
+    if (!(is.numeric(weights))) {
+      if (!is.character(weights) | length(weights)!=1) stop("argument \"weights\" should be a numeric vector or character string")
+      if (missing(data)) stop("missing \"data\" argument not allowed when \"weights\" is character")
+      wcol <- match(weights, names(data))
+      if (is.na(wcol)) stop("\"weights\" not found in data")
+      wts <- data[, wcol]
+    }
+  }
+  if (length(wts) != nn) stop("Tstop and weights have different lengths")
+  
   calc.trunc <- any(Tstart[!is.na(Tstart)] != 0)
 
   sel <- !is.na(Tstart) & !is.na(Tstop)
@@ -214,6 +229,7 @@ crprep2 <- function(Tstop, status, data, trans=1, cens=0, Tstart=0, id, strata,
   strata.val <- strata.val[sel]
   strata.num <- strata.num[sel]
   id <- id[sel]
+  wts <- wts[sel]
   num.id <- num.id[sel]
   n <- length(Tstop)
 
@@ -251,8 +267,8 @@ crprep2 <- function(Tstop, status, data, trans=1, cens=0, Tstart=0, id, strata,
   Tstop.tie <- ifelse(status==cens, Tstop+prec, Tstop)
   Tstart.tie <- ifelse(Tstart==0, Tstart, Tstart +2* prec)
 
-  surv.cens <- survival::survfit(survival::Surv(Tstart.tie, Tstop.tie, status == cens) ~ strata.num, timefix=FALSE)
-  if(calc.trunc) surv.trunc <- survival::survfit(survival::Surv(-Tstop, -Tstart.tie, rep(1, n)) ~ strata.num, timefix=FALSE)
+  surv.cens <- survival::survfit(survival::Surv(Tstart.tie, Tstop.tie, status == cens) ~ strata.num, weights = wts, timefix=FALSE)
+  if(calc.trunc) surv.trunc <- survival::survfit(survival::Surv(-Tstop, -Tstart.tie, rep(1, n)) ~ strata.num, weights = wts, timefix=FALSE)
 
   data.out <- vector("list",length(trans))
   i.list <- 1
@@ -281,7 +297,7 @@ crprep2 <- function(Tstop, status, data, trans=1, cens=0, Tstart=0, id, strata,
       data.weight <- do.call("rbind", data.weight)
     }
 
-    data.weight <- data.weight[order(data.weight$id,data.weight$Tstop), ]
+    data.weight <- data.weight[order(data.weight$id, data.weight$Tstop), ]
 
     data.weight$weight.cens <- unlist(tapply(data.weight$weight.cens, data.weight$id,
                                              FUN = function(x) {
@@ -305,6 +321,8 @@ crprep2 <- function(Tstop, status, data, trans=1, cens=0, Tstart=0, id, strata,
                                                   }
                                                 })) #Grace Zhou debug to handle x[1]=0
     }
+    
+    data.weight$weight.sampling <- wts
 
     tbl <- table(data.weight$id)
 

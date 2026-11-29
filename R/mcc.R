@@ -14,6 +14,7 @@
 #' @param group An optional vector of group labels (e.g., treatment arm, sex) with the same length as \code{id}.
 #'   MCC is estimated separately within each group. If \code{NULL} (default), MCC is estimated
 #'   for the full dataset.
+#' @param weights An optional numeric vector of subject-specific sampling weights 
 #' @param ci Logical; if \code{TRUE}, calculates bootstrap confidence intervals. Default is \code{FALSE}.
 #' @param conf.level A numeric value between 0 and 1 specifying the confidence level for the
 #'   bootstrap intervals. Default is 0.95 (95\% CI).
@@ -67,7 +68,7 @@
 #' print(result_grp_ci)
 #' summary(result_grp_ci)
 #' }
-mcc <- function(id, time, status, Tstart = NULL, group = NULL, ci = FALSE, conf.level = 0.95, niter = 1000, seed = NULL) {
+mcc <- function(id, time, status, Tstart = NULL, group = NULL, weights = NULL, ci = FALSE, conf.level = 0.95, niter = 1000, seed = NULL) {
 
   # Input sanitization and validation
   n_obs <- length(id)
@@ -77,13 +78,17 @@ mcc <- function(id, time, status, Tstart = NULL, group = NULL, ci = FALSE, conf.
     Tstart <- rep(ifelse(is.null(Tstart), 0, Tstart), n_obs)
   }
 
-  if (length(time) != n_obs || length(status) != n_obs || length(Tstart) != n_obs) {
-    stop("Lengths of 'id', 'time', 'status', and 'Tstart' must be identical.")
+  if (is.null(weights))  weights <- rep(1, n_obs)
+    
+  if (length(time) != n_obs || length(status) != n_obs || length(Tstart) != n_obs ||
+      length(weights) != n_obs) {
+    stop("Lengths of 'id', 'time', 'status', 'Tstart', 'weights' must be identical.")
   }
 
   if (!all(status %in% c(0, 1, 2))) {
     stop("'status' must only contain values 0 (censored), 1 (event), or 2 (competing risk).")
   }
+
 
   if (!is.null(group)) {
     if (length(group) != n_obs) {
@@ -98,7 +103,7 @@ mcc <- function(id, time, status, Tstart = NULL, group = NULL, ci = FALSE, conf.
   if (is.null(group)) {
     # No grouping: run on full data, group column = NA
     est <- .mcc_single_group(
-      id = id, time = time, status = status, Tstart = Tstart,
+      id = id, time = time, status = status, Tstart = Tstart, weights = weights,
       grp_label = NA, ci = ci, conf.level = conf.level, niter = niter, seed = seed
     )
   } else {
@@ -110,7 +115,7 @@ mcc <- function(id, time, status, Tstart = NULL, group = NULL, ci = FALSE, conf.
       idx <- which(group == g)
       message(sprintf("Processing group: %s", g))
       grp_list[[k]] <- .mcc_single_group(
-        id = id[idx], time = time[idx], status = status[idx], Tstart = Tstart[idx],
+        id = id[idx], time = time[idx], status = status[idx], Tstart = Tstart[idx], weights = weights[idx],
         grp_label = g, ci = ci, conf.level = conf.level, niter = niter, seed = seed
       )
     }
@@ -119,7 +124,7 @@ mcc <- function(id, time, status, Tstart = NULL, group = NULL, ci = FALSE, conf.
   }
 
   # Save original input data for risk tables and summary stats
-  raw_data <- data.frame(id = id, time = time, status = status, Tstart = Tstart)
+  raw_data <- data.frame(id = id, time = time, status = status, Tstart = Tstart, weights = weights)
   if (!is.null(group)) raw_data$group <- group
 
   # Bundle into a list
