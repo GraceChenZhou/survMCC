@@ -19,7 +19,7 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: Grace Zhou \email{grace.zhou@stjude.org} (\href{https://orcid.org/0000-0002-4084-9100}{ORCID}) [copyright holder]
+\strong{Maintainer}: Grace Chen Zhou \email{grace.zhou@stjude.org} (\href{https://orcid.org/0000-0002-4084-9100}{ORCID}) [copyright holder]
 
 Authors:
 \itemize{

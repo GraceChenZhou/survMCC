@@ -6,3 +6,4 @@
 ^code\.R$
 ^README\.Rmd$
 ^cran-comments\.md$
+^LICENSE\.md$

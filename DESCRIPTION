@@ -4,7 +4,7 @@ Title: Mean Cumulative Count for Left-Truncated Competing Risks Data
 Version: 0.2.0
 Authors@R: c(
     person(
-      "Grace", "Zhou",
+      "Grace Chen", "Zhou",
       email = "grace.zhou@stjude.org",
       role = c("aut", "cre", "cph"),
       comment = c(ORCID = "0000-0002-4084-9100")
@@ -46,7 +46,7 @@ Description: Estimates the total burden of recurrent events within a population
     <doi:10.1111/j.1541-0420.2010.01420.x>, with bootstrap confidence intervals,
     visualization with number-at-risk tables, and simulation utilities for
     complex cohort studies.
-License: GPL (>= 3)
+License: MIT + file LICENSE
 Encoding: UTF-8
 Depends:
     R (>= 4.4.0)
